@@ -34,7 +34,7 @@ input[type=number]{width:5.5em}
 #customBox small{opacity:.9}
 .stage{padding-bottom:12px}
 .rollWrap{position:relative;height:clamp(280px,42vw,400px);overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
-#roll{display:block}
+#rollPad{height:100%}#roll{display:block;position:sticky;left:0}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mut);margin-top:10px}
 .legend i{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
 .insp{margin-top:10px;padding:12px 14px;background:var(--panel);border-radius:10px;font-size:15px;min-height:48px}
@@ -194,7 +194,7 @@ tbody tr{cursor:pointer}
       <button type="button" id="pAll" data-act="playall">▶ Whole song</button>
       <label for="speed">Speed <select id="speed"><option value="1">100%</option><option value="0.9">90%</option><option value="0.8">80%</option><option value="0.7">70%</option><option value="0.6">60%</option><option value="0.5">50%</option></select></label>
     </div>
-    <div class="rollWrap" id="rollWrap"><canvas id="roll" aria-label="Piano roll of the target melody with your sung pitch"></canvas></div>
+    <div class="rollWrap" id="rollWrap"><div id="rollPad"><canvas id="roll" aria-label="Piano roll of the target melody with your sung pitch"></canvas></div></div>
     <div class="legend">
       <span><i style="background:var(--ref);opacity:.35;outline:1px solid var(--ref)"></i>Target note</span>
       <span><i style="background:var(--good)"></i>In tune</span>
@@ -788,7 +788,8 @@ function playClip(when, gain = 0.9, from = 0) {
 }
 function warmClip() { const c = AC(), n = live.length; playClip(c.currentTime + 3600); for (const s of live.splice(n)) try { s.stop(); } catch (e) {} }
 function playOriginal(from = 0) {
-  if (rec) return; const C = AC(); stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, f = from / speed(), d = playClip(t0, 0.9, from); if (from && view.X) $('#rollWrap').scrollLeft = view.X(al.o + al.s * f) - 120; animate(t => al.o + al.s * (f + Math.max(0, t - t0)), t0 + d); setPlaying('playSong');
+  if (rec) return; const C = AC(); stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, f = from / speed(), d = playClip(t0, 0.9, from); if (from && view.X) $('#rollWrap').scrollLeft = view.X(al.o + al.s * f) - 120; const v = speed(), at0 = UP.at, total = mmss(at0 + from + d * v);
+  animate(t => { const e = Math.max(0, t - t0), c = `Playing ${mmss(at0 + from + e * v)} of ${total}`, el = $('#ptime'); if (el.textContent !== c) el.textContent = c; return al.o + al.s * (f + e); }, t0 + d); setPlaying('playSong');
 }
 
 function setRange(a, b, go) {
@@ -824,7 +825,7 @@ function renderSong() {
 <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">${contour(p.notes, p.t0, p.t1, Math.min(p.lo, p.hi - 5), p.hi, 100, 30)}</svg>
 <p>${p.like != null ? `Same tune as phrase ${p.like + 1}. ` : ''}${w ? esc(p.why.slice(0, 2).map((x, k) => `${k ? 'It also' : 'It'} ${WHY[x[0]][0]} (${x[2]}).`).join(' ')) : p.like != null ? '' : 'Comfortable range and pace.'}</p>${w ? `<p class="how">${esc(WHY[w[0]][1])}</p>` : ''}
 <div class="pha"><button type="button" data-act="hear" data-i="${i}" aria-label="Hear phrase ${i + 1}">▶ Hear</button><button type="button" class="pri" data-act="practise" data-i="${i}" aria-label="Practise phrase ${i + 1}">Practise</button><button type="button" class="txt" data-act="hide" data-i="${i}" title="Hide this if the app picked up an instrument instead of the singer">Not vocals</button></div></div>`; }).join('');
-  $('#pname').textContent = rangeName(); const pp = picked(); $('#ptime').textContent = W ? `0:00–${mmss(UP.buf.duration)}` : `${mmss(pp[0].t0)}–${mmss(pp[pp.length - 1].t1)}`;
+  $('#pname').textContent = rangeName(); UP.ptxt = ''; const pp = picked(); $('#ptime').textContent = W ? `0:00–${mmss(UP.buf.duration)}` : `${mmss(pp[0].t0)}–${mmss(pp[pp.length - 1].t1)}`; UP.ptxt = $('#ptime').textContent;
   $('#pPrev').disabled = live1(UP.from - 1, -1) < 0; $('#pNext').disabled = $('#pAdd').disabled = live1(UP.to + 1, 1) < 0;
 }
 /* what to do after a scored take */
@@ -937,31 +938,32 @@ const col = v => { probe.style.color = `var(${v})`; return getComputedStyle(prob
 const dpr = () => Math.min(2, window.devicePixelRatio || 1);
 function draw() {
   const wrap = $('#rollWrap'), c = $('#roll'), vw = wrap.clientWidth, H = wrap.clientHeight, pr = dpr();
-  const pps = Math.min(vw < 600 ? 70 : 100, 15000 / pr / Math.max(1, view.t1 - view.t0)), width = Math.max(vw, Math.ceil((view.t1 - view.t0) * pps) + 64);
-  if (c._w !== width || c._h !== H || c._p !== pr) { c.width = width * pr; c.height = H * pr; c.style.width = width + 'px'; c.style.height = H + 'px'; c._w = width; c._h = H; c._p = pr; }
-  const g = c.getContext('2d'); g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, width, H);
+  const pps = vw < 600 ? 70 : 100, width = Math.max(vw, Math.ceil((view.t1 - view.t0) * pps) + 64);
+  if (c._pad !== width) { $('#rollPad').style.width = width + 'px'; c._pad = width; }
+  if (c._w !== vw || c._h !== H || c._p !== pr) { c.width = vw * pr; c.height = H * pr; c.style.width = vw + 'px'; c.style.height = H + 'px'; c._w = vw; c._h = H; c._p = pr; }
+  const g = c.getContext('2d'); const sl = wrap.scrollLeft, off = (a, b) => b < sl - 60 || a > sl + vw + 60; g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, vw, H); g.translate(-sl, 0);
   const C = {bg: col('--bg'), ink: col('--ink'), mut: col('--mut'), line: col('--line'), panel: col('--panel'), ref: col('--ref'), good: col('--good'), ok: col('--ok'), bad: col('--bad')};
   const Lm = 48, top = 24, bot = 8, X = t => Lm + (t - view.t0) / (view.t1 - view.t0) * (width - Lm - 16), rows = view.hi - view.lo + 1, rh = (H - top - bot) / rows, Y = m => top + (view.hi - m + 0.5) * rh;
   view.X = X; view.Xinv = x => view.t0 + (x - Lm) / (width - Lm - 16) * (view.t1 - view.t0);
-  for (let m = view.lo; m <= view.hi; m++) { if ([1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)) { g.fillStyle = C.panel; g.fillRect(0, Y(m) - rh / 2, width, rh); } if (((m % 12) + 12) % 12 === 0) { g.fillStyle = C.line; g.fillRect(0, Y(m) + rh / 2 - 1, width, 1); } }
+  for (let m = view.lo; m <= view.hi; m++) { if ([1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)) { g.fillStyle = C.panel; g.fillRect(sl, Y(m) - rh / 2, vw, rh); } if (((m % 12) + 12) % 12 === 0) { g.fillStyle = C.line; g.fillRect(sl, Y(m) + rh / 2 - 1, vw, 1); } }
   g.font = '500 12px Inter, sans-serif'; g.textBaseline = 'middle';
-  for (const b of view.beats) { const x = X(b.t); g.fillStyle = C.line; g.globalAlpha = b.down ? 1 : 0.5; g.fillRect(Math.round(x), top, 1, H - top - bot); g.globalAlpha = 1; if (b.down && (b.label || b.bar > 0)) { g.fillStyle = C.mut; g.fillText(b.label || String(b.bar), x + 4, 12); } }
+  for (const b of view.beats) { const x = X(b.t); if (off(x, x)) continue; g.fillStyle = C.line; g.globalAlpha = b.down ? 1 : 0.5; g.fillRect(Math.round(x), top, 1, H - top - bot); g.globalAlpha = 1; if (b.down && (b.label || b.bar > 0)) { g.fillStyle = C.mut; g.fillText(b.label || String(b.bar), x + 4, 12); } }
   for (const n of view.ref) {
-    const x0 = X(n.t), x1 = X(n.t + n.d), y = Y(n.m), h = Math.max(6, rh * 0.8);
+    const x0 = X(n.t), x1 = X(n.t + n.d), y = Y(n.m), h = Math.max(6, rh * 0.8); if (off(x0, x1)) continue;
     g.fillStyle = C.ref; g.globalAlpha = n.k === S.sel ? 0.4 : 0.18; rr(g, x0 + 1, y - h / 2, x1 - x0 - 2, h, 4); g.fill(); g.globalAlpha = 1;
     g.strokeStyle = C.ref; g.lineWidth = n.k === S.sel ? 2.5 : 1.2; rr(g, x0 + 1, y - h / 2, x1 - x0 - 2, h, 4); g.stroke();
     if (n.lyric) { g.fillStyle = C.ink; g.font = '500 13px Inter, sans-serif'; g.textBaseline = 'top'; const ly = y + h / 2 + 3 + 16 > H ? y - h / 2 - 17 : y + h / 2 + 3; g.fillText(n.lyric, x0 + 2, ly); g.textBaseline = 'middle'; }
   }
-  if (view.segs) for (const s of view.segs) { const x0 = X(s.t0), x1 = X(s.t1), y = Y(s.m), h = Math.max(6, rh * 0.8); g.strokeStyle = C.mut; g.lineWidth = 1; rr(g, x0, y - h / 2, x1 - x0, h, 4); g.stroke(); if (x1 - x0 > 26) { g.fillStyle = C.mut; g.font = '500 12px Inter, sans-serif'; g.textBaseline = 'top'; g.fillText(nn(s.m), x0 + 2, y + h / 2 + 2); g.textBaseline = 'middle'; } }
+  if (view.segs) for (const s of view.segs) { const x0 = X(s.t0), x1 = X(s.t1), y = Y(s.m), h = Math.max(6, rh * 0.8); if (off(x0, x1)) continue; g.strokeStyle = C.mut; g.lineWidth = 1; rr(g, x0, y - h / 2, x1 - x0, h, 4); g.stroke(); if (x1 - x0 > 26) { g.fillStyle = C.mut; g.font = '500 12px Inter, sans-serif'; g.textBaseline = 'top'; g.fillText(nn(s.m), x0 + 2, y + h / 2 + 2); g.textBaseline = 'middle'; } }
   const tc = k => k === 0 ? C.good : k === 1 ? C.ok : k === 2 ? C.bad : C.mut;
   const pts = view.curve || view.live, maxGap = view.curve ? 0.035 : 0.15;
-  if (pts) { g.lineWidth = 3; g.lineCap = 'round'; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i]; if (q.t - p.t > maxGap) continue; const px = X(q.t); if (px < wrap.scrollLeft - 40 || px > wrap.scrollLeft + vw + 40) continue; g.strokeStyle = tc(q.c); g.beginPath(); g.moveTo(X(p.t), Y(p.m)); g.lineTo(X(q.t), Y(q.m)); g.stroke(); } }
+  if (pts) { g.lineWidth = 3; g.lineCap = 'round'; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i]; if (q.t - p.t > maxGap) continue; const px = X(q.t); if (off(px, px)) continue; g.strokeStyle = tc(q.c); g.beginPath(); g.moveTo(X(p.t), Y(p.m)); g.lineTo(X(q.t), Y(q.m)); g.stroke(); } }
   if (view.ph != null) { const x = X(view.ph); g.fillStyle = C.rec || '#e5322d'; g.fillStyle = '#e5322d'; g.fillRect(x - 1, top - 6, 2, H - top - bot + 6); }
-  const sl = wrap.scrollLeft; g.fillStyle = C.bg; g.globalAlpha = 0.92; g.fillRect(sl, 0, Lm - 4, H); g.globalAlpha = 1;
+  g.fillStyle = C.bg; g.globalAlpha = 0.92; g.fillRect(sl, 0, Lm - 4, H); g.globalAlpha = 1;
   g.font = '500 12px Inter, sans-serif'; g.fillStyle = C.mut; const every = rh < 11 ? 12 : rh < 15 ? 2 : 1;
   for (let m = view.lo; m <= view.hi; m++) { const pc = ((m % 12) + 12) % 12; if (every === 12 ? pc === 0 : (every === 2 ? ![1, 3, 6, 8, 10].includes(pc) : true)) { g.fillStyle = pc === 0 ? C.ink : C.mut; g.fillText(nn(m), sl + 6, Y(m)); } }
 }
-function rr(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function rr(g, x, y, w, h, r) { w = Math.max(1, w); h = Math.max(1, h); r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
 function viewForRef(o = 0, s = 1, shift = 0) {
   view.ref = S.ref.map(n => ({t: o + s * n.start, d: s * n.dur, m: n.midi + shift, lyric: n.lyric, k: n.k}));
@@ -1066,16 +1068,18 @@ function tone(t, d, m, gain = 0.16) { const o = ctx.createOscillator(), a = ctx.
 function click(t, acc) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = acc ? 1600 : 1100; a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(acc ? 0.35 : 0.22, t + 0.002); a.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + 0.05); live.push(o); }
 /* the button that started playback turns into Stop while it plays */
 const PLAY = {playSong: '▶ Original', playMel: '▶ Melody', playTake: '▶ My take', playBoth: '▶ Take + melody'}; let playing = null;
-function setPlaying(id) { playing = id; for (const k in PLAY) $('#' + k).textContent = k === id ? '■ Stop' : PLAY[k]; $('#pAll').textContent = id === 'playSong' && isUp() && picked().length === vis().length ? '■ Stop' : '▶ Whole song'; }
+function setPlaying(id) { playing = id; for (const k in PLAY) $('#' + k).textContent = k === id ? '■ Stop' : PLAY[k]; if (!id && isUp() && UP.ptxt) $('#ptime').textContent = UP.ptxt; $('#pAll').textContent = id === 'playSong' && isUp() && picked().length === vis().length ? '■ Stop' : '▶ Whole song'; }
 function stopAll() { setPlaying(null); for (const o of live) try { o.stop(); } catch (e) {} live = []; cancelAnimationFrame(raf); view.ph = null; draw(); }
 function animate(fn, until) { cancelAnimationFrame(raf); setTimeout(() => { if (ctx.state !== 'running' && view.ph != null) setStatus('Your browser is holding back the sound. Press play again, and check this tab isn’t muted.'); }, 800); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; setPlaying(null); draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
 function playMelody(withTake) {
   const R = S.result, C = AC(); stopAll(); if (!S.ref.length) return;
   const al = R && R.mode === 'song' ? R.al : {o: 0, s: 1, shift: 0}, t0 = C.currentTime + 0.15;
   if (withTake) { const src = C.createBufferSource(); src.buffer = S.take.buf; src.connect(C.destination); src.start(t0); live.push(src); }
-  const base = withTake ? t0 : t0 - al.o;
+  /* a full song can have a long intro: start the melody just before the first sung note */
+  const skip = !withTake && whole() ? Math.max(0, S.ref[0].start - 0.3) : 0, base = withTake ? t0 : t0 - al.o - al.s * skip;
   for (const n of S.ref) tone(base + al.o + al.s * n.start, al.s * n.dur, n.midi + al.shift, withTake ? 0.09 : 0.16);
   const end = withTake ? t0 + S.take.buf.duration : base + al.o + al.s * songLen();
+  if (skip && view.X) $('#rollWrap').scrollLeft = view.X(al.o + al.s * skip) - 120;
   animate(t => t - base, end); setPlaying(withTake ? 'playBoth' : 'playMel');
 }
 function playTake() { const C = AC(); stopAll(); if (!S.take) return; const src = C.createBufferSource(); src.buffer = S.take.buf; src.connect(C.destination); const t0 = C.currentTime + 0.05; src.start(t0); live.push(src); animate(t => t - t0, t0 + S.take.buf.duration); setPlaying('playTake'); }
@@ -1227,7 +1231,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 $('#playMel').addEventListener('click', () => playMelody(false));
 $('#playTake').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } playTake(); });
 $('#playBoth').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } if (S.take) playMelody(true); });
-$('#roll').addEventListener('click', e => { if (!S.result || !view.Xinv) return; const r = e.currentTarget.getBoundingClientRect(), t = view.Xinv(e.clientX - r.left), N = S.result.notes; let best = null; for (const n of N) { const a = n.on ?? n.a, b = Math.max(a + 0.05, n.a + n.d); const d = t < a ? a - t : t > b ? t - b : 0; if (!best || d < best.d) best = {d, k: n.k}; } if (best && best.d < 0.4) select(best.k); });
+$('#roll').addEventListener('click', e => { if (!S.result || !view.Xinv) return; const r = e.currentTarget.getBoundingClientRect(), t = view.Xinv(e.clientX - r.left + $('#rollWrap').scrollLeft), N = S.result.notes; let best = null; for (const n of N) { const a = n.on ?? n.a, b = Math.max(a + 0.05, n.a + n.d); const d = t < a ? a - t : t > b ? t - b : 0; if (!best || d < best.d) best = {d, k: n.k}; } if (best && best.d < 0.4) select(best.k); });
 document.addEventListener('click', e => { const c = e.target.closest('[data-k]'); if (c && (c.classList.contains('chip') || c.tagName === 'TR')) { select(+c.dataset.k); if (c.classList.contains('chip')) $('#rollWrap').scrollIntoView({behavior: 'smooth', block: 'center'}); } });
 $('#rollWrap').addEventListener('scroll', () => draw(), {passive: true});
 const ro = new ResizeObserver(() => draw()); ro.observe($('#rollWrap'));
