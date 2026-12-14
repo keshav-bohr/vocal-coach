@@ -813,8 +813,8 @@ function renderSong() {
   $('#songName').textContent = UP.name;
   const W = whole(); $('#split').checked = !W; $('#phrases').hidden = $('#pPrev').hidden = $('#pNext').hidden = $('#pAdd').hidden = W; $('#scols').classList.toggle('one', W); $('#songMap').classList.toggle('one', W);
   $('#songSub').textContent = W ? `The full song, ${mmss(UP.buf.duration)} long. Click anywhere on the strip below to play from there.${UP.cut ? ' Only the first 10 minutes were analysed.' : ''}` : `${V.length} phrases to learn${V.some(p => p.like != null) ? `, ${V.filter(p => p.like == null).length} of them different tunes` : ''}. Pick one, listen, then record yourself singing it.${UP.cut ? ' Only the first 10 minutes were analysed.' : ''}`;
-  const t = (n, v, l) => `<div class="tile"><h3>${n}</h3><div class="v" style="font-size:24px">${esc(v)}</div><p style="margin-top:6px">${esc(l)}</p></div>`, semis = Math.round(hi - lo);
-  $('#songTiles').innerHTML = t('Vocal range', `${nn(lo + S.tr)}–${nn(hi + S.tr)}`, `${semis} semitones${S.tr ? ', after transposing' : ''}. Too high or low? Use Transpose.`) + t('Key', S.tr ? `${UP.key} ${S.tr > 0 ? '+' : '−'}${Math.abs(S.tr)}` : UP.key, 'Best match for the notes heard') + t('Tempo', Math.round(UP.bpm) + ' BPM', 'Use Speed to slow it down while you learn') + t('Hardest part', W ? `${mmss(hard.t0)}–${mmss(hard.t1)}` : 'Phrase ' + num(hard), hard.why.length ? `It ${WHY[hard.why[0][0]][0]}` : 'Nothing too demanding here');
+  const t = (n, v, l, x = '') => `<div class="tile"><h3>${n}</h3><div class="v" style="font-size:24px">${esc(v)}</div><p style="margin-top:6px">${esc(l)}</p>${x}</div>`, semis = Math.round(hi - lo);
+  $('#songTiles').innerHTML = t('Vocal range', `${nn(lo + S.tr)}–${nn(hi + S.tr)}`, `${semis} semitones${S.tr ? ', after transposing' : ''}. Too high or low? Use Transpose.`) + t('Key', S.tr ? `${UP.key} ${S.tr > 0 ? '+' : '−'}${Math.abs(S.tr)}` : UP.key, 'Best match for the notes heard') + t('Tempo', Math.round(UP.bpm) + ' BPM', 'Clicks too fast or too slow?', '<div class="chips"><button type="button" class="chip" data-act="half">Halve</button><button type="button" class="chip" data-act="dbl">Double</button></div>') + t('Hardest part', W ? `${mmss(hard.t0)}–${mmss(hard.t1)}` : 'Phrase ' + num(hard), hard.why.length ? `It ${WHY[hard.why[0][0]][0]}` : 'Nothing too demanding here');
   const steps = []; if (W) steps.push('Play the whole song once and follow the notes on the chart.', `Sing it through at 70% speed first.${hard.level > 0 ? ` Watch out at ${mmss(hard.t0)}: it ${WHY[hard.why[0][0]][0]}.` : ''}`, 'Raise the speed each time you score 80 or more.'); else { if (times(hook) > 1) steps.push(`Start with phrase ${num(hook)}. Its tune appears ${times(hook)} times, so learning it covers the most ground.`); else steps.push(`Start with phrase ${num(easy)}, the gentlest one, to get the key in your ear.`);
   if (hard.level > 0) steps.push(`Take phrase ${num(hard)} at 70% speed. ${WHY[hard.why[0][0]][1]}`); steps.push('Once neighbouring phrases score 80 or more, join them with “Add next phrase”.', 'Finish with the whole song at full speed.'); }
   $('#songPlan').innerHTML = steps.map(s => `<li>${esc(s)}</li>`).join('');
@@ -845,11 +845,17 @@ function nextStep(R) {
   if (!all) return ['Sing the whole song', 'That’s the last phrase. Put it all together.', go('all', 'Sing the whole song')];
   return ['You’ve got it', `The whole song at ${v}. Transpose up a tone or switch the original off to keep stretching.`, ''];
 }
+/* tempo detection can land on double or half the real pulse; this corrects the clicks without changing how fast the song plays */
+function setPulse(k) {
+  const v = speed(), b = UP.beats, n = UP.bpm * k; if (n < 35 || n > 240) return; if (rec) stopRec(); stopAll();
+  UP.beats = k < 1 ? b.filter((_, i) => i % 2 === 0) : b.flatMap((t, i) => i + 1 < b.length ? [t, (t + b[i + 1]) / 2] : [t]); UP.bpm = n; S.bpm = n * v; SONGS.upload.bpm = n; resetView();
+}
 const setSpeed = v => { $('#speed').value = String(v); S.bpm = UP.bpm * v; resetView(); };
 function songAct(a, i) {
   if (!UP) return;
   if (a === 'hear') { setRange(i, i); playOriginal(); } else if (a === 'practise') setRange(i, i, true);
   else if (a === 'hide') { if (vis().length < 2) return; UP.phrases[i].hidden = true; if (!picked().length || UP.from === i || UP.to === i) { let k = live1(i, 1); if (k < 0) k = live1(i, -1); setRange(k, k); } else resetView(); }
+  else if (a === 'half' || a === 'dbl') setPulse(a === 'half' ? 0.5 : 2);
   else if (a === 'show') { UP.phrases[i].hidden = false; resetView(); }
   else if (a === 'prev') { const k = live1(UP.from - 1, -1); setRange(k, k, true); } else if (a === 'next') { const k = live1(UP.to + 1, 1); setRange(k, k, true); }
   else if (a === 'add') setRange(UP.from, live1(UP.to + 1, 1), true); else if (a === 'joinprev') setRange(live1(UP.from - 1, -1), UP.to, true);
@@ -1110,7 +1116,8 @@ async function startRec() {
   const skip = whole() && !$('#optGuide').checked ? UP.lead : 0, entry = start; start -= skip;
   const dur = free ? 90 : songLen(); rec.start = start; rec.free = free;
   for (let i = 0; i < countB; i++) click(t0 + i * spb, i % meter === 0);
-  if ($('#optClick').checked) { if (free) for (let b = 0; b * spb < dur + 0.01; b++) click(start + b * spb, b % meter === 0); else for (const b of beatList()) if (b.t >= skip - 0.03) click(start + b.t, b.down && !isUp()); }
+  /* the recording keeps its own time, so clicks on top of it only get in the way */
+  if ($('#optClick').checked && !(isUp() && $('#optGuide').checked)) { if (free) for (let b = 0; b * spb < dur + 0.01; b++) click(start + b * spb, b % meter === 0); else for (const b of beatList()) if (b.t >= skip - 0.03) click(start + b.t, b.down && !isUp()); }
   if (isUp() && $('#optGuide').checked) playClip(start, 0.7);
   else if (!free && $('#optGuide').checked) for (const n of S.ref) tone(start + n.start, n.dur, n.midi, 0.07);
   rec.clicked = $('#optClick').checked;
