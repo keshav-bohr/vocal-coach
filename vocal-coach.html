@@ -101,6 +101,7 @@ tbody tr{cursor:pointer}
 #songProg div{height:6px;border-radius:3px;background:#ffffff40;margin-top:6px;overflow:hidden}
 #songProg i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
 #songErr{flex:1 1 100%;font-size:14px;background:#fff;color:#b3211a;border-radius:8px;padding:10px 12px}
+#player{scroll-margin-top:16px;flex:1 1 100%;display:grid;gap:8px}#player audio{width:100%;height:54px;color-scheme:light}#playerErr{font-size:14px}
 #breakdown{padding-bottom:0}
 .sh{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:end;margin-bottom:18px}
 .sh h2{margin:0;overflow-wrap:anywhere}.sh p{margin:6px 0 0;color:var(--mut);font-size:15px}
@@ -161,6 +162,7 @@ tbody tr{cursor:pointer}
     <div class="learn">
       <label class="btn" for="songFile">Upload a song to learn<input id="songFile" type="file" accept="audio/*,video/*"></label>
       <p>The app finds the vocal line and scores your singing against it, note by note. Your song stays on this device.</p>
+      <div id="player" hidden><b id="playerName"></b><audio id="songAudio" controls preload="auto"></audio><span id="playerErr" role="alert"></span></div>
       <div id="songProg" role="status" hidden><span id="songProgTxt"></span><div><i id="songBar"></i></div></div>
       <div id="songErr" role="alert" hidden></div>
     </div>
@@ -713,6 +715,8 @@ async function learnSong(f) {
   if (!f) return; if (rec) stopRec(); const id = ++job, C = AC(); stopAll();
   const say = (t, p) => { $('#songProg').hidden = false; $('#songProgTxt').textContent = t; $('#songBar').style.width = Math.round(p * 100) + '%'; };
   const fail = t => { if (id !== job) return; $('#songProg').hidden = true; $('#songErr').hidden = false; $('#songErr').textContent = t; };
+  /* plain browser player for the untouched file: works at once and doesn't depend on the analysis */
+  const au = $('#songAudio'); if (au.src) URL.revokeObjectURL(au.src); $('#playerErr').textContent = ''; au.src = URL.createObjectURL(f); $('#playerName').textContent = f.name; $('#player').hidden = false;
   $('#songErr').hidden = true; say('Opening ' + f.name + '…', 0.03);
   let buf; try { buf = await C.decodeAudioData(await f.arrayBuffer()); } catch (e) { return fail('Couldn’t read that file. Try an MP3, M4A or WAV. Songs saved from streaming apps are usually copy-protected and won’t open.'); }
   if (id !== job) return; if (buf.duration < 4) return fail('That file is too short to break down. Upload at least a few seconds of singing.');
@@ -722,9 +726,9 @@ async function learnSong(f) {
     const sal = await salience(x.getChannelData(0), x.getChannelData(1), p => { if (id === job) say(`Finding the vocal line… ${Math.round(p * 100)}%`, 0.08 + 0.8 * p); });
     if (id !== job) return; say('Splitting it into phrases…', 0.92); await breathe();
     const up = {name: f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' '), buf, dur, sal, cut: buf.duration > 600}; Object.assign(up, beatTrack(sal.flux));
-    if (!await buildSong(up, 'auto')) return fail('No clear singing was found in that file. Songs with one upfront lead voice work best.');
+    if (!await buildSong(up, 'auto')) return fail('No clear singing was found, so this song can’t be scored. You can still play it above. Songs with one upfront lead voice work best.');
     if (id !== job) return; UP = up; $('#voice').value = 'auto'; openSong();
-  } catch (e) { console.error(e); return fail('The breakdown failed: ' + e.message); }
+  } catch (e) { console.error(e); return fail('The analysis failed, but you can still play the song above. Details: ' + e.message); }
   $('#songProg').hidden = true;
 }
 async function buildSong(up, voice) {
@@ -742,7 +746,7 @@ function openSong() {
   SONGS.upload = {name: UP.name, bpm: UP.bpm, meter: 4, pickup: 0, src: ''};
   let o = $('#song option[value=upload]'); if (!o) { o = document.createElement('option'); o.value = 'upload'; $('#song').prepend(o); } o.textContent = 'My song: ' + UP.name;
   $('#tr').value = S.tr = 0; $('#speed').value = '1'; UP.split = $('#split').checked; fitRange(); $('#song').value = 'upload'; songChanged();
-  $('#breakdown').scrollIntoView({behavior: 'smooth', block: 'start'});
+  $('#player').scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 const live1 = (i, d) => { while (UP.phrases[i] && UP.phrases[i].hidden) i += d; return UP.phrases[i] ? i : -1; };
 const picked = () => UP.phrases.slice(UP.from, UP.to + 1).filter(p => !p.hidden);
@@ -1068,7 +1072,7 @@ function tone(t, d, m, gain = 0.16) { const o = ctx.createOscillator(), a = ctx.
 function click(t, acc) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = acc ? 1600 : 1100; a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(acc ? 0.35 : 0.22, t + 0.002); a.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + 0.05); live.push(o); }
 /* the button that started playback turns into Stop while it plays */
 const PLAY = {playSong: '▶ Original', playMel: '▶ Melody', playTake: '▶ My take', playBoth: '▶ Take + melody'}; let playing = null;
-function setPlaying(id) { playing = id; for (const k in PLAY) $('#' + k).textContent = k === id ? '■ Stop' : PLAY[k]; if (!id && isUp() && UP.ptxt) $('#ptime').textContent = UP.ptxt; $('#pAll').textContent = id === 'playSong' && isUp() && picked().length === vis().length ? '■ Stop' : '▶ Whole song'; }
+function setPlaying(id) { playing = id; if (id) $('#songAudio').pause(); for (const k in PLAY) $('#' + k).textContent = k === id ? '■ Stop' : PLAY[k]; if (!id && isUp() && UP.ptxt) $('#ptime').textContent = UP.ptxt; $('#pAll').textContent = id === 'playSong' && isUp() && picked().length === vis().length ? '■ Stop' : '▶ Whole song'; }
 function stopAll() { setPlaying(null); for (const o of live) try { o.stop(); } catch (e) {} live = []; cancelAnimationFrame(raf); view.ph = null; draw(); }
 function animate(fn, until) { cancelAnimationFrame(raf); setTimeout(() => { if (ctx.state !== 'running' && view.ph != null) setStatus('Your browser is holding back the sound. Press play again, and check this tab isn’t muted.'); }, 800); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; setPlaying(null); draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
 function playMelody(withTake) {
@@ -1087,6 +1091,7 @@ function playTake() { const C = AC(); stopAll(); if (!S.take) return; const src 
 function setStatus(s) { $('#status').textContent = s; }
 function micBlocked(e) { $('#micNote').hidden = false; setStatus(e && e.name === 'NotAllowedError' ? 'Microphone permission was refused.' : 'No microphone available here.'); }
 async function startRec() {
+  $('#songAudio').pause();
   const C = AC(true);
   if (!navigator.mediaDevices?.getUserMedia) return micBlocked();
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); } catch (e) { return micBlocked(e); }
@@ -1222,6 +1227,8 @@ $('#applyCustom').addEventListener('click', () => { try { S.customNotes = parseM
 $('#recBtn').addEventListener('click', () => rec ? stopRec() : startRec());
 $('#file').addEventListener('change', e => { onFile(e.target.files[0]); e.target.value = ''; });
 $('#songFile').addEventListener('change', e => { learnSong(e.target.files[0]); e.target.value = ''; });
+$('#songAudio').addEventListener('play', () => { if (rec) return $('#songAudio').pause(); if (playing) stopAll(); });
+$('#songAudio').addEventListener('error', () => { if ($('#songAudio').src) $('#playerErr').textContent = 'This browser can’t play that file. Try an MP3, M4A or WAV version.'; });
 $('#playSong').addEventListener('click', () => playOriginal());
 $('#speed').addEventListener('change', e => { if (rec) stopRec(); stopAll(); setSpeed(+e.target.value); });
 $('#voice').addEventListener('change', async e => { const up = UP, v = e.target.value; if (rec) stopRec(); stopAll(); e.target.disabled = true; $('#songSub').textContent = 'Looking again…'; const ok = await buildSong(up, v); e.target.disabled = false; if (UP !== up) return; if (!ok) { e.target.value = up.voice; renderSong(); $('#songSub').textContent = 'No clear singing found in that range, so nothing was changed.'; return; } fitRange(); resetView(); });
