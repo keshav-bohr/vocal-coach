@@ -104,11 +104,12 @@ tbody tr{cursor:pointer}
 #breakdown{padding-bottom:0}
 .sh{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:end;margin-bottom:18px}
 .sh h2{margin:0;overflow-wrap:anywhere}.sh p{margin:6px 0 0;color:var(--mut);font-size:15px}
+.shc{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end}.sh label.ck{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer}.ck input{width:18px;height:18px;accent-color:var(--ref)}.scols.one{grid-template-columns:minmax(0,1fr)}
 .sh label,.pbar label{display:grid;gap:4px;font-size:13px;font-weight:500}
 #songMap{margin-top:20px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #songMap svg{display:block;width:100%;height:96px}
 #songMap g[data-ph]{cursor:pointer}.bgd{fill:var(--panel)}.nt{fill:var(--mut)}
-#songMap g[data-ph]:hover .bgd{fill:var(--line)}#songMap .on .bgd{fill:color-mix(in srgb,var(--ref) 20%,transparent)}#songMap .on .nt{fill:var(--ref)}#songMap .off{opacity:.25}
+#songMap g[data-ph]:hover .bgd{fill:var(--line)}#songMap .on .bgd{fill:color-mix(in srgb,var(--ref) 20%,transparent)}#songMap .on .nt{fill:var(--ref)}#songMap .off{opacity:.25}#songMap.one{cursor:pointer}#songMap.one .bgd{fill:transparent!important}
 #songEnds{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:4px}
 .scols{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr);gap:24px;margin-top:20px;align-items:start}
 #phrases{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:12px;max-height:560px;overflow-y:auto;padding:2px}
@@ -159,7 +160,7 @@ tbody tr{cursor:pointer}
     </div>
     <div class="learn">
       <label class="btn" for="songFile">Upload a song to learn<input id="songFile" type="file" accept="audio/*,video/*"></label>
-      <p>The app finds the vocal line, splits it into phrases and coaches you through each one. Your song stays on this device.</p>
+      <p>The app finds the vocal line and scores your singing against it, note by note. Your song stays on this device.</p>
       <div id="songProg" role="status" hidden><span id="songProgTxt"></span><div><i id="songBar"></i></div></div>
       <div id="songErr" role="alert" hidden></div>
     </div>
@@ -170,11 +171,12 @@ tbody tr{cursor:pointer}
   <div class="in">
     <div class="sh">
       <div><h2 id="songName"></h2><p id="songSub"></p></div>
-      <label for="voice">Lead voice <select id="voice"><option value="auto">Detect</option><option value="low">Lower voice</option><option value="high">Higher voice</option></select></label>
+      <div class="shc"><label class="ck" for="split"><input type="checkbox" id="split"> Split into phrases</label>
+      <label for="voice">Lead voice <select id="voice"><option value="auto">Detect</option><option value="low">Lower voice</option><option value="high">Higher voice</option></select></label></div>
     </div>
     <div class="tiles" id="songTiles"></div>
     <div id="songMap"></div><div id="songEnds"></div>
-    <div class="scols">
+    <div class="scols" id="scols">
       <div id="phrases" tabindex="0" role="region" aria-label="Phrases"></div>
       <aside class="plan" style="position:static"><h2>How to learn it</h2><ol id="songPlan"></ol>
         <p class="mins">The vocal line is worked out from the full mix, so check it by ear with ▶ Melody. Loud guitars or backing vocals can be mistaken for the singer. If notes look an octave out, change Lead voice. An a cappella or vocal-only version gives the cleanest result.</p></aside>
@@ -189,7 +191,7 @@ tbody tr{cursor:pointer}
       <button type="button" id="pPrev" data-act="prev">← Previous</button>
       <button type="button" id="pNext" data-act="next">Next →</button>
       <button type="button" id="pAdd" data-act="add">Add next phrase</button>
-      <button type="button" id="pAll" data-act="all">Whole song</button>
+      <button type="button" id="pAll" data-act="playall">▶ Whole song</button>
       <label for="speed">Speed <select id="speed"><option value="1">100%</option><option value="0.9">90%</option><option value="0.8">80%</option><option value="0.7">70%</option><option value="0.6">60%</option><option value="0.5">50%</option></select></label>
     </div>
     <div class="rollWrap" id="rollWrap"><canvas id="roll" aria-label="Piano roll of the target melody with your sung pitch"></canvas></div>
@@ -673,6 +675,9 @@ function toPhrases(notes) {
 let UP = null, job = 0;
 const mmss = t => Math.floor(Math.max(0, t) / 60) + ':' + String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0');
 const isUp = () => S.key === 'upload' && !!UP;
+/* the song stays in one piece unless the singer asks for phrases */
+const whole = () => isUp() && !UP.split;
+const fitRange = () => { UP.from = live1(0, 1); UP.to = UP.split ? UP.from : live1(UP.phrases.length - 1, -1); };
 const speed = () => S.bpm / UP.bpm;
 const WHY = {
   high: ['sits at the top of the song', 'Keep the volume down and the vowel slightly narrow as you climb. Try it on "nee" first, then on the words.'],
@@ -736,18 +741,18 @@ async function buildSong(up, voice) {
 function openSong() {
   SONGS.upload = {name: UP.name, bpm: UP.bpm, meter: 4, pickup: 0, src: ''};
   let o = $('#song option[value=upload]'); if (!o) { o = document.createElement('option'); o.value = 'upload'; $('#song').prepend(o); } o.textContent = 'My song: ' + UP.name;
-  $('#tr').value = S.tr = 0; $('#speed').value = '1'; UP.from = UP.to = live1(0, 1); $('#song').value = 'upload'; songChanged();
+  $('#tr').value = S.tr = 0; $('#speed').value = '1'; UP.split = $('#split').checked; fitRange(); $('#song').value = 'upload'; songChanged();
   $('#breakdown').scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 const live1 = (i, d) => { while (UP.phrases[i] && UP.phrases[i].hidden) i += d; return UP.phrases[i] ? i : -1; };
 const picked = () => UP.phrases.slice(UP.from, UP.to + 1).filter(p => !p.hidden);
 const vis = () => UP.phrases.filter(p => !p.hidden);
-const rangeName = () => UP.from === UP.to ? `Phrase ${UP.from + 1}` : vis().length === picked().length ? 'Whole song' : `Phrases ${UP.from + 1}–${UP.to + 1}`;
+const rangeName = () => whole() ? 'Whole song' : UP.from === UP.to ? `Phrase ${UP.from + 1}` : vis().length === picked().length ? 'Whole song' : `Phrases ${UP.from + 1}–${UP.to + 1}`;
 
 /* practice melody = the chosen phrases, with time zero on the recording's own beat so clicks and original line up */
 function buildUpRef() {
   const N = picked().flatMap((p, i) => p.notes.map((n, j) => ({...n, first: j === 0}))), t = N[0].t, sp = 60 / UP.bpm;
-  let a = t; for (const b of UP.beats) if (b <= t + 0.02 && b > t - 1.5 * sp) a = Math.min(b, t); UP.at = a; S.meter = 4; S.pickup = 0; const k = 1 / speed();
+  let a = t; for (const b of UP.beats) if (b <= t + 0.02 && b > t - 1.5 * sp) a = Math.min(b, t); UP.lead = whole() ? Math.max(0, a) / speed() : 0; UP.at = whole() ? 0 : a; a = UP.at; S.meter = 4; S.pickup = 0; const k = 1 / speed();
   S.ref = N.map((n, i) => ({k: i, midi: n.midi + S.tr, src: n.t, start: (n.t - a) * k, dur: n.d * k, beat: (n.t - a) / sp, beats: n.d / sp, lyric: '', bar: 0, phrase: n.first, iv: i ? n.midi - N[i - 1].midi : 0}));
 }
 /* beats of the practice melody in seconds from its start; a real recording uses its own tracked beats, so the metronome follows the band */
@@ -768,22 +773,22 @@ function stretch(x, f) {
   return out.subarray(0, Math.ceil(x.length * f));
 }
 /* schedule the original recording of the chosen phrases at the practice speed and key */
-function playClip(when, gain = 0.9) {
-  const v = speed(), p = 2 ** (S.tr / 12), z = S.ref[S.ref.length - 1], len = Math.min(UP.buf.duration - UP.at, (z.start + z.dur) * v + 0.25), src = ctx.createBufferSource(), g = ctx.createGain(), dur = len / v;
-  if (Math.abs(v - 1) < 1e-3 && !S.tr) { src.buffer = UP.buf; src.start(when, UP.at, len); }
+function playClip(when, gain = 0.9, from = 0) {
+  const v = speed(), p = 2 ** (S.tr / 12), z = S.ref[S.ref.length - 1], len = whole() ? UP.buf.duration : Math.min(UP.buf.duration - UP.at, (z.start + z.dur) * v + 0.25), src = ctx.createBufferSource(), g = ctx.createGain(), dur = (len - from) / v;
+  if (Math.abs(v - 1) < 1e-3 && !S.tr) { src.buffer = UP.buf; src.start(when, UP.at + from, len - from); }
   else {
     const key = [UP.at, len, v, p].join(); if (!UP.clip || UP.clip.key !== key) {
       const sr = UP.buf.sampleRate, a = Math.floor(UP.at * sr), n = Math.floor(len * sr), x = new Float32Array(n), nc = UP.buf.numberOfChannels; for (let c = 0; c < nc; c++) { const d = UP.buf.getChannelData(c); for (let i = 0; i < n; i++) x[i] += d[a + i] / nc; }
       const y = stretch(x, p / v), b = ctx.createBuffer(1, y.length, sr); b.copyToChannel(y, 0); UP.clip = {key, b};
     }
-    src.buffer = UP.clip.b; src.playbackRate.value = p; src.start(when);
+    src.buffer = UP.clip.b; src.playbackRate.value = p; src.start(when, from / v * p);
   }
   g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + 0.02); g.gain.setValueAtTime(gain, when + Math.max(0.03, dur - 0.12)); g.gain.linearRampToValueAtTime(0, when + dur);
   src.connect(g).connect(ctx.destination); live.push(src); return dur;
 }
 function warmClip() { const c = AC(), n = live.length; playClip(c.currentTime + 3600); for (const s of live.splice(n)) try { s.stop(); } catch (e) {} }
-function playOriginal() {
-  if (rec) return; const C = AC(); stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, d = playClip(t0); animate(t => al.o + al.s * Math.max(0, t - t0), t0 + d);
+function playOriginal(from = 0) {
+  if (rec) return; const C = AC(); stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, f = from / speed(), d = playClip(t0, 0.9, from); if (from && view.X) $('#rollWrap').scrollLeft = view.X(al.o + al.s * f) - 120; animate(t => al.o + al.s * (f + Math.max(0, t - t0)), t0 + d); setPlaying('playSong');
 }
 
 function setRange(a, b, go) {
@@ -801,13 +806,14 @@ function renderSong() {
   const P = UP.phrases, V = vis(), lo = Math.min(...V.map(p => p.lo)), hi = Math.max(...V.map(p => p.hi)), inR = i => i >= UP.from && i <= UP.to && !P[i].hidden;
   const hard = V.reduce((a, b) => b.pts > a.pts ? b : a), easy = V.filter(p => p.len > 2).reduce((a, b) => b.pts < a.pts ? b : a, V[0]), num = p => P.indexOf(p) + 1, times = p => V.filter(q => q === p || q.like === P.indexOf(p)).length, hook = V.reduce((a, b) => times(b) > times(a) ? b : a);
   $('#songName').textContent = UP.name;
-  $('#songSub').textContent = `${V.length} phrases to learn${V.some(p => p.like != null) ? `, ${V.filter(p => p.like == null).length} of them different tunes` : ''}. Pick one, listen, then record yourself singing it.${UP.cut ? ' Only the first 10 minutes were analysed.' : ''}`;
+  const W = whole(); $('#split').checked = !W; $('#phrases').hidden = $('#pPrev').hidden = $('#pNext').hidden = $('#pAdd').hidden = W; $('#scols').classList.toggle('one', W); $('#songMap').classList.toggle('one', W);
+  $('#songSub').textContent = W ? `The full song, ${mmss(UP.buf.duration)} long. Click anywhere on the strip below to play from there.${UP.cut ? ' Only the first 10 minutes were analysed.' : ''}` : `${V.length} phrases to learn${V.some(p => p.like != null) ? `, ${V.filter(p => p.like == null).length} of them different tunes` : ''}. Pick one, listen, then record yourself singing it.${UP.cut ? ' Only the first 10 minutes were analysed.' : ''}`;
   const t = (n, v, l) => `<div class="tile"><h3>${n}</h3><div class="v" style="font-size:24px">${esc(v)}</div><p style="margin-top:6px">${esc(l)}</p></div>`, semis = Math.round(hi - lo);
-  $('#songTiles').innerHTML = t('Vocal range', `${nn(lo + S.tr)}–${nn(hi + S.tr)}`, `${semis} semitones${S.tr ? ', after transposing' : ''}. Too high or low? Use Transpose.`) + t('Key', S.tr ? `${UP.key} ${S.tr > 0 ? '+' : '−'}${Math.abs(S.tr)}` : UP.key, 'Best match for the notes heard') + t('Tempo', Math.round(UP.bpm) + ' BPM', 'Use Speed to slow it down while you learn') + t('Hardest part', 'Phrase ' + num(hard), hard.why.length ? `It ${WHY[hard.why[0][0]][0]}` : 'Nothing too demanding here');
-  const steps = []; if (times(hook) > 1) steps.push(`Start with phrase ${num(hook)}. Its tune appears ${times(hook)} times, so learning it covers the most ground.`); else steps.push(`Start with phrase ${num(easy)}, the gentlest one, to get the key in your ear.`);
-  if (hard.level > 0) steps.push(`Take phrase ${num(hard)} at 70% speed. ${WHY[hard.why[0][0]][1]}`); steps.push('Once neighbouring phrases score 80 or more, join them with “Add next phrase”.', 'Finish with the whole song at full speed.');
+  $('#songTiles').innerHTML = t('Vocal range', `${nn(lo + S.tr)}–${nn(hi + S.tr)}`, `${semis} semitones${S.tr ? ', after transposing' : ''}. Too high or low? Use Transpose.`) + t('Key', S.tr ? `${UP.key} ${S.tr > 0 ? '+' : '−'}${Math.abs(S.tr)}` : UP.key, 'Best match for the notes heard') + t('Tempo', Math.round(UP.bpm) + ' BPM', 'Use Speed to slow it down while you learn') + t('Hardest part', W ? `${mmss(hard.t0)}–${mmss(hard.t1)}` : 'Phrase ' + num(hard), hard.why.length ? `It ${WHY[hard.why[0][0]][0]}` : 'Nothing too demanding here');
+  const steps = []; if (W) steps.push('Play the whole song once and follow the notes on the chart.', `Sing it through at 70% speed first.${hard.level > 0 ? ` Watch out at ${mmss(hard.t0)}: it ${WHY[hard.why[0][0]][0]}.` : ''}`, 'Raise the speed each time you score 80 or more.'); else { if (times(hook) > 1) steps.push(`Start with phrase ${num(hook)}. Its tune appears ${times(hook)} times, so learning it covers the most ground.`); else steps.push(`Start with phrase ${num(easy)}, the gentlest one, to get the key in your ear.`);
+  if (hard.level > 0) steps.push(`Take phrase ${num(hard)} at 70% speed. ${WHY[hard.why[0][0]][1]}`); steps.push('Once neighbouring phrases score 80 or more, join them with “Add next phrase”.', 'Finish with the whole song at full speed.'); }
   $('#songPlan').innerHTML = steps.map(s => `<li>${esc(s)}</li>`).join('');
-  const T = UP.dur; $('#songMap').innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Vocal line across the whole song">${P.map((p, i) => `<g data-ph="${i}" class="${inR(i) ? 'on' : ''}${p.hidden ? ' off' : ''}"><title>Phrase ${i + 1}, ${mmss(p.t0)}. Click to play or stop</title><rect class="bgd" x="${p.t0 / T * 1000}" y="0" width="${p.len / T * 1000}" height="100"/><g class="nt">${contour(p.notes, 0, T, lo, hi, 1000, 100)}</g></g>`).join('')}</svg>`;
+  const T = UP.dur; $('#songMap').innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Vocal line across the whole song">${P.map((p, i) => `<g data-ph="${i}" class="${inR(i) ? 'on' : ''}${p.hidden ? ' off' : ''}"><title>${W ? `Play from here` : `Phrase ${i + 1}, ${mmss(p.t0)}. Click to play or stop`}</title><rect class="bgd" x="${p.t0 / T * 1000}" y="0" width="${p.len / T * 1000}" height="100"/><g class="nt">${contour(p.notes, 0, T, lo, hi, 1000, 100)}</g></g>`).join('')}</svg>`;
   $('#songEnds').innerHTML = `<span>0:00</span><span>${mmss(T)}</span>`;
   const LV = [['good', 'Easy'], ['ok', 'Medium'], ['bad', 'Hard']];
   $('#phrases').innerHTML = P.map((p, i) => {
@@ -818,19 +824,19 @@ function renderSong() {
 <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">${contour(p.notes, p.t0, p.t1, Math.min(p.lo, p.hi - 5), p.hi, 100, 30)}</svg>
 <p>${p.like != null ? `Same tune as phrase ${p.like + 1}. ` : ''}${w ? esc(p.why.slice(0, 2).map((x, k) => `${k ? 'It also' : 'It'} ${WHY[x[0]][0]} (${x[2]}).`).join(' ')) : p.like != null ? '' : 'Comfortable range and pace.'}</p>${w ? `<p class="how">${esc(WHY[w[0]][1])}</p>` : ''}
 <div class="pha"><button type="button" data-act="hear" data-i="${i}" aria-label="Hear phrase ${i + 1}">▶ Hear</button><button type="button" class="pri" data-act="practise" data-i="${i}" aria-label="Practise phrase ${i + 1}">Practise</button><button type="button" class="txt" data-act="hide" data-i="${i}" title="Hide this if the app picked up an instrument instead of the singer">Not vocals</button></div></div>`; }).join('');
-  $('#pname').textContent = rangeName(); const pp = picked(); $('#ptime').textContent = `${mmss(pp[0].t0)}–${mmss(pp[pp.length - 1].t1)}`;
-  $('#pPrev').disabled = live1(UP.from - 1, -1) < 0; $('#pNext').disabled = $('#pAdd').disabled = live1(UP.to + 1, 1) < 0; $('#pAll').disabled = pp.length === V.length;
+  $('#pname').textContent = rangeName(); const pp = picked(); $('#ptime').textContent = W ? `0:00–${mmss(UP.buf.duration)}` : `${mmss(pp[0].t0)}–${mmss(pp[pp.length - 1].t1)}`;
+  $('#pPrev').disabled = live1(UP.from - 1, -1) < 0; $('#pNext').disabled = $('#pAdd').disabled = live1(UP.to + 1, 1) < 0;
 }
 /* what to do after a scored take */
 function nextStep(R) {
   const v = Math.round(R.sc.overall), nx = live1(UP.to + 1, 1), pv = live1(UP.from - 1, -1), one = UP.from === UP.to, slow = speed() < 0.97, all = picked().length === vis().length, go = (a, l) => `<button type="button" class="pri" data-act="${a}">${l}</button>`;
   if (v < 60 && speed() > 0.75) return ['Slow it down', `At ${v}, the tune isn’t settled yet. Listen to the original once more, then sing it at 70% speed.`, go('slow', 'Set speed to 70%')];
-  if (R.sc.complete < 90) return ['Sing it right through', `${plural(R.notes.filter(n => n.missed).length, 'note')} of ${R.notes.length} weren’t heard. Get to the end first, even if it’s rough, then polish.`, one ? '' : go('single', `Back to phrase ${UP.from + 1} only`)];
-  if (R.sc.pitch < 70) return ['Same phrase again', 'Your timing is there but the pitch isn’t settled. Play ▶ Melody, hum along, then record again.', ''];
-  if (v < 80) return ['Same phrase again', `You’re at ${v}. Fix the top item on the left, then aim for 80 before moving on.`, ''];
+  if (R.sc.complete < 90) return ['Sing it right through', `${plural(R.notes.filter(n => n.missed).length, 'note')} of ${R.notes.length} weren’t heard. Get to the end first, even if it’s rough, then polish.`, one || whole() ? '' : go('single', `Back to phrase ${UP.from + 1} only`)];
+  if (R.sc.pitch < 70) return [whole() ? 'Sing it again' : 'Same phrase again', 'Your timing is there but the pitch isn’t settled. Play ▶ Melody, hum along, then record again.', ''];
+  if (v < 80) return [whole() ? 'Sing it again' : 'Same phrase again', `You’re at ${v}. Fix the top item on the left, then aim for 80${whole() ? '' : ' before moving on'}.`, ''];
   if (slow) return ['Bring the speed up', `${v} at ${Math.round(speed() * 100)}% speed is solid. Try it faster.`, go('faster', 'Speed up')];
-  if (one && pv >= 0 && (best(pv) || 0) >= 80) return ['Join the phrases', `Phrases ${pv + 1} and ${UP.from + 1} are both at 80 or more. Sing them back to back.`, go('joinprev', `Sing phrases ${pv + 1}–${UP.from + 1}`)];
-  if (nx >= 0) return ['Move on', `${v} is ready. Go to phrase ${nx + 1}.`, go('next', `Practise phrase ${nx + 1}`)];
+  if (!whole() && one && pv >= 0 && (best(pv) || 0) >= 80) return ['Join the phrases', `Phrases ${pv + 1} and ${UP.from + 1} are both at 80 or more. Sing them back to back.`, go('joinprev', `Sing phrases ${pv + 1}–${UP.from + 1}`)];
+  if (!whole() && nx >= 0) return ['Move on', `${v} is ready. Go to phrase ${nx + 1}.`, go('next', `Practise phrase ${nx + 1}`)];
   if (!all) return ['Sing the whole song', 'That’s the last phrase. Put it all together.', go('all', 'Sing the whole song')];
   return ['You’ve got it', `The whole song at ${v}. Transpose up a tone or switch the original off to keep stretching.`, ''];
 }
@@ -843,6 +849,7 @@ function songAct(a, i) {
   else if (a === 'prev') { const k = live1(UP.from - 1, -1); setRange(k, k, true); } else if (a === 'next') { const k = live1(UP.to + 1, 1); setRange(k, k, true); }
   else if (a === 'add') setRange(UP.from, live1(UP.to + 1, 1), true); else if (a === 'joinprev') setRange(live1(UP.from - 1, -1), UP.to, true);
   else if (a === 'single') setRange(UP.from, UP.from, true);
+  else if (a === 'playall') { if (rec) return; const stop = playing === 'playSong' && picked().length === vis().length; if (stop) return stopAll(); if (picked().length !== vis().length) setRange(live1(0, 1), live1(UP.phrases.length - 1, -1)); playOriginal(); }
   else if (a === 'all') setRange(live1(0, 1), live1(UP.phrases.length - 1, -1), true);
   else if (a === 'slow') { setSpeed(0.7); $('#stage').scrollIntoView({behavior: 'smooth'}); } else if (a === 'faster') { setSpeed([0.6, 0.7, 0.8, 0.9, 1].find(x => x > speed() + 0.01) || 1); $('#stage').scrollIntoView({behavior: 'smooth'}); }
 }
@@ -960,7 +967,7 @@ function viewForRef(o = 0, s = 1, shift = 0) {
   view.ref = S.ref.map(n => ({t: o + s * n.start, d: s * n.dur, m: n.midi + shift, lyric: n.lyric, k: n.k}));
   view.beats = S.ref.length ? beatList().map(b => ({...b, t: o + s * b.t})) : [];
   const ms = view.ref.map(n => n.m);
-  if (ms.length) { view.lo = Math.min(...ms) - 3; view.hi = Math.max(...ms) + 3; view.t0 = Math.max(0, o - 0.6); view.t1 = o + s * songLen() + 0.6; }
+  if (ms.length) { view.lo = Math.min(...ms) - 3; view.hi = Math.max(...ms) + 3; view.t0 = Math.max(0, o - 0.6); view.t1 = o + s * (whole() ? Math.max(songLen(), UP.buf.duration / speed()) : songLen()) + 0.6; }
   else { view.lo = 52; view.hi = 76; view.t0 = 0; view.t1 = 12; }
 }
 function showResult(R) {
@@ -1057,8 +1064,11 @@ const AC = mic => {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); return ctx; };
 function tone(t, d, m, gain = 0.16) { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz(m); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(gain, t + 0.02); a.gain.linearRampToValueAtTime(gain * 0.65, t + 0.12); a.gain.setValueAtTime(gain * 0.65, Math.max(t + 0.13, t + d - 0.06)); a.gain.linearRampToValueAtTime(0, t + d - 0.01); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + d + 0.02); live.push(o); }
 function click(t, acc) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = acc ? 1600 : 1100; a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(acc ? 0.35 : 0.22, t + 0.002); a.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + 0.05); live.push(o); }
-function stopAll() { for (const o of live) try { o.stop(); } catch (e) {} live = []; cancelAnimationFrame(raf); view.ph = null; draw(); }
-function animate(fn, until) { cancelAnimationFrame(raf); setTimeout(() => { if (ctx.state !== 'running' && view.ph != null) setStatus('Your browser is holding back the sound. Press play again, and check this tab isn’t muted.'); }, 800); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
+/* the button that started playback turns into Stop while it plays */
+const PLAY = {playSong: '▶ Original', playMel: '▶ Melody', playTake: '▶ My take', playBoth: '▶ Take + melody'}; let playing = null;
+function setPlaying(id) { playing = id; for (const k in PLAY) $('#' + k).textContent = k === id ? '■ Stop' : PLAY[k]; $('#pAll').textContent = id === 'playSong' && isUp() && picked().length === vis().length ? '■ Stop' : '▶ Whole song'; }
+function stopAll() { setPlaying(null); for (const o of live) try { o.stop(); } catch (e) {} live = []; cancelAnimationFrame(raf); view.ph = null; draw(); }
+function animate(fn, until) { cancelAnimationFrame(raf); setTimeout(() => { if (ctx.state !== 'running' && view.ph != null) setStatus('Your browser is holding back the sound. Press play again, and check this tab isn’t muted.'); }, 800); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; setPlaying(null); draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
 function playMelody(withTake) {
   const R = S.result, C = AC(); stopAll(); if (!S.ref.length) return;
   const al = R && R.mode === 'song' ? R.al : {o: 0, s: 1, shift: 0}, t0 = C.currentTime + 0.15;
@@ -1066,9 +1076,9 @@ function playMelody(withTake) {
   const base = withTake ? t0 : t0 - al.o;
   for (const n of S.ref) tone(base + al.o + al.s * n.start, al.s * n.dur, n.midi + al.shift, withTake ? 0.09 : 0.16);
   const end = withTake ? t0 + S.take.buf.duration : base + al.o + al.s * songLen();
-  animate(t => t - base, end);
+  animate(t => t - base, end); setPlaying(withTake ? 'playBoth' : 'playMel');
 }
-function playTake() { const C = AC(); stopAll(); if (!S.take) return; const src = C.createBufferSource(); src.buffer = S.take.buf; src.connect(C.destination); const t0 = C.currentTime + 0.05; src.start(t0); live.push(src); animate(t => t - t0, t0 + S.take.buf.duration); }
+function playTake() { const C = AC(); stopAll(); if (!S.take) return; const src = C.createBufferSource(); src.buffer = S.take.buf; src.connect(C.destination); const t0 = C.currentTime + 0.05; src.start(t0); live.push(src); animate(t => t - t0, t0 + S.take.buf.duration); setPlaying('playTake'); }
 
 function setStatus(s) { $('#status').textContent = s; }
 function micBlocked(e) { $('#micNote').hidden = false; setStatus(e && e.name === 'NotAllowedError' ? 'Microphone permission was refused.' : 'No microphone available here.'); }
@@ -1087,25 +1097,26 @@ async function startRec() {
     rec.chunks.push(new Float32Array(d)); rec.len += d.length; };
   src.connect(proc); proc.connect(mute); mute.connect(C.destination);
   if (isUp() && $('#optGuide').checked) warmClip();
-  const spb = 60 / S.bpm, meter = free ? 4 : S.meter, countB = meter + (S.pickup ? meter - S.pickup : 0), t0 = C.currentTime + 0.35, start = t0 + countB * spb;
+  const spb = 60 / S.bpm, meter = free ? 4 : S.meter, countB = meter + (S.pickup ? meter - S.pickup : 0), t0 = C.currentTime + 0.35; let start = t0 + countB * spb;
+  const skip = whole() && !$('#optGuide').checked ? UP.lead : 0, entry = start; start -= skip;
   const dur = free ? 90 : songLen(); rec.start = start; rec.free = free;
   for (let i = 0; i < countB; i++) click(t0 + i * spb, i % meter === 0);
-  if ($('#optClick').checked) { if (free) for (let b = 0; b * spb < dur + 0.01; b++) click(start + b * spb, b % meter === 0); else for (const b of beatList()) click(start + b.t, b.down && !isUp()); }
+  if ($('#optClick').checked) { if (free) for (let b = 0; b * spb < dur + 0.01; b++) click(start + b * spb, b % meter === 0); else for (const b of beatList()) if (b.t >= skip - 0.03) click(start + b.t, b.down && !isUp()); }
   if (isUp() && $('#optGuide').checked) playClip(start, 0.7);
   else if (!free && $('#optGuide').checked) for (const n of S.ref) tone(start + n.start, n.dur, n.midi, 0.07);
   rec.clicked = $('#optClick').checked;
   $('#playTake').disabled = $('#playBoth').disabled = $('#playMel').disabled = $('#playSong').disabled = true;
   $('#insp').innerHTML = free ? 'Recording. Sing anything; your pitch is drawn live. Press <b>Stop</b> when you’re done.' : 'Recording. Sing along after the count-in; your pitch is drawn live over the target notes (folded into the same octave).';
   $('#recBtn').classList.add('on'); $('#recLbl').textContent = 'Stop'; S.result = null; view.curve = null; view.segs = null; view.live = [];
-  if (!free) viewForRef(countB * spb + 0.35, 1, 0); else { view.ref = []; view.beats = []; view.t0 = 0; view.t1 = 20; view.lo = 45; view.hi = 79; }
+  if (!free) viewForRef(countB * spb + 0.35 - skip, 1, 0); else { view.ref = []; view.beats = []; view.t0 = 0; view.t1 = 20; view.lo = 45; view.hi = 79; }
   draw();
-  rec.timer = setTimeout(stopRec, ((free ? 90 : dur + 1.3) + countB * spb + 0.4) * 1000);
+  rec.timer = setTimeout(stopRec, ((free ? 90 : dur - skip + 1.3) + countB * spb + 0.4) * 1000);
   const lastBuf = new Float32Array(Math.ceil((FL + 8) * C.sampleRate / SR) + 4);
   const loop = () => {
     if (!rec) return;
     const now = C.currentTime, rt = rec.first == null ? 0 : now - rec.first; view.ph = free ? rt : rt;
     const beat = (now - start) / spb;
-    setStatus(now < start ? `Count-in… ${Math.floor(countB - (start - now) / spb) + 1}` : free ? `Recording ${rt.toFixed(0)} s. Press Stop when you're done.` : isUp() ? 'Sing!' : `Sing! Bar ${Math.max(1, Math.floor((beat + (S.pickup ? meter - S.pickup : 0)) / meter) + (S.pickup ? 0 : 1))}`);
+    setStatus(now < entry ? `Count-in… ${Math.floor(countB - (entry - now) / spb) + 1}` : free ? `Recording ${rt.toFixed(0)} s. Press Stop when you're done.` : isUp() ? 'Sing!' : `Sing! Bar ${Math.max(1, Math.floor((beat + (S.pickup ? meter - S.pickup : 0)) / meter) + (S.pickup ? 0 : 1))}`);
     if (rec.len > lastBuf.length) {
       let need = lastBuf.length, p = need; for (let i = rec.chunks.length - 1; i >= 0 && p > 0; i--) { const c = rec.chunks[i], take = Math.min(p, c.length); lastBuf.set(c.subarray(c.length - take), p - take); p -= take; }
       const x = decimate(lastBuf, rec.sr); if (x.length >= FL) { const r = yin(x, x.length - FL); if (r.ap < 0.25 && r.rms > 0.006) {
@@ -1197,7 +1208,7 @@ function resetView() {
   try { buildRef(); $('#customErr').textContent = ''; } catch (e) { $('#customErr').textContent = e.message; S.ref = []; }
   S.result = null; S.take = null; S.demo = false; S.sel = -1; view.curve = null; view.segs = null; view.live = null;
   viewForRef(); draw(); $('#playTake').disabled = $('#playBoth').disabled = true;
-  $('#insp').innerHTML = S.key === 'free' ? 'Free singing: press <b>Record</b>, sing any song for up to 90 s, then press Stop. With the metronome on, your rhythm is judged against it.' : isUp() ? `<b>${esc(rangeName())}</b>: press <b>▶ Original</b> to hear it, then <b>Record</b>. You get four clicks, then sing. Any octave is fine.` : 'Press <b>Record</b>. You get one bar of count-in clicks, then sing the melody shown. Press <b>▶ Melody</b> first to hear it.';
+  $('#insp').innerHTML = S.key === 'free' ? 'Free singing: press <b>Record</b>, sing any song for up to 90 s, then press Stop. With the metronome on, your rhythm is judged against it.' : isUp() ? `<b>${esc(rangeName())}</b>: press <b>▶ ${whole() ? 'Whole song' : 'Original'}</b> to hear it, then <b>Record</b>. ${whole() && $('#optGuide').checked ? 'You get four clicks, then the song starts from the top.' : 'You get four clicks, then sing.'} Any octave is fine.` : 'Press <b>Record</b>. You get one bar of count-in clicks, then sing the melody shown. Press <b>▶ Melody</b> first to hear it.';
   $('#overall').innerHTML = '–<small>/100</small>'; $('#headline').textContent = 'No take yet'; $('#subline').textContent = ''; $('#tiles').innerHTML = ''; $('#insights').innerHTML = ''; $('#plan').innerHTML = ''; $('#tbl').innerHTML = ''; $('#nextUp').innerHTML = ''; renderHist(); renderSong();
 }
 $('#song').addEventListener('change', songChanged);
@@ -1207,10 +1218,12 @@ $('#applyCustom').addEventListener('click', () => { try { S.customNotes = parseM
 $('#recBtn').addEventListener('click', () => rec ? stopRec() : startRec());
 $('#file').addEventListener('change', e => { onFile(e.target.files[0]); e.target.value = ''; });
 $('#songFile').addEventListener('change', e => { learnSong(e.target.files[0]); e.target.value = ''; });
-$('#playSong').addEventListener('click', playOriginal);
+$('#playSong').addEventListener('click', () => playOriginal());
 $('#speed').addEventListener('change', e => { if (rec) stopRec(); stopAll(); setSpeed(+e.target.value); });
-$('#voice').addEventListener('change', async e => { const up = UP, v = e.target.value; if (rec) stopRec(); stopAll(); e.target.disabled = true; $('#songSub').textContent = 'Looking again…'; const ok = await buildSong(up, v); e.target.disabled = false; if (UP !== up) return; if (!ok) { e.target.value = up.voice; renderSong(); $('#songSub').textContent = 'No clear singing found in that range, so nothing was changed.'; return; } UP.from = UP.to = 0; resetView(); });
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) return songAct(b.dataset.act, +b.dataset.i); const g = e.target.closest('#songMap g[data-ph]'); if (g && !UP.phrases[+g.dataset.ph].hidden) { const i = +g.dataset.ph, again = view.ph != null && !rec && UP.from === i && UP.to === i; setRange(i, i); if (!again) playOriginal(); const box = $('#phrases'), c = box.querySelector(`[data-card="${g.dataset.ph}"]`); if (c) box.scrollTop = c.offsetTop - box.offsetTop - 2; } });
+$('#voice').addEventListener('change', async e => { const up = UP, v = e.target.value; if (rec) stopRec(); stopAll(); e.target.disabled = true; $('#songSub').textContent = 'Looking again…'; const ok = await buildSong(up, v); e.target.disabled = false; if (UP !== up) return; if (!ok) { e.target.value = up.voice; renderSong(); $('#songSub').textContent = 'No clear singing found in that range, so nothing was changed.'; return; } fitRange(); resetView(); });
+$('#split').addEventListener('change', e => { if (rec) stopRec(); stopAll(); UP.split = e.target.checked; fitRange(); resetView(); });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.id && b.id === playing) { e.stopPropagation(); stopAll(); } }, true);
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) return songAct(b.dataset.act, +b.dataset.i); if (whole() && !rec && e.target.closest('#songMap')) { const q = $('#songMap').getBoundingClientRect(); return playOriginal(clamp((e.clientX - q.left) / q.width * UP.dur, 0, UP.dur - 0.5)); } const g = e.target.closest('#songMap g[data-ph]'); if (g && !UP.phrases[+g.dataset.ph].hidden) { const i = +g.dataset.ph, again = view.ph != null && !rec && UP.from === i && UP.to === i; setRange(i, i); if (!again) playOriginal(); const box = $('#phrases'), c = box.querySelector(`[data-card="${g.dataset.ph}"]`); if (c) box.scrollTop = c.offsetTop - box.offsetTop - 2; } });
 $('#playMel').addEventListener('click', () => playMelody(false));
 $('#playTake').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } playTake(); });
 $('#playBoth').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } if (S.take) playMelody(true); });
