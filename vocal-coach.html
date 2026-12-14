@@ -783,7 +783,7 @@ function playClip(when, gain = 0.9) {
 }
 function warmClip() { const c = AC(), n = live.length; playClip(c.currentTime + 3600); for (const s of live.splice(n)) try { s.stop(); } catch (e) {} }
 function playOriginal() {
-  const C = AC(); if (rec) return; stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, d = playClip(t0); animate(t => al.o + al.s * Math.max(0, t - t0), t0 + d);
+  if (rec) return; const C = AC(); stopAll(); $('#rollWrap').scrollLeft = 0; warmClip(); const al = S.result && S.result.al || {o: 0, s: 1}, t0 = C.currentTime + 0.12, d = playClip(t0); animate(t => al.o + al.s * Math.max(0, t - t0), t0 + d);
 }
 
 function setRange(a, b, go) {
@@ -807,7 +807,7 @@ function renderSong() {
   const steps = []; if (times(hook) > 1) steps.push(`Start with phrase ${num(hook)}. Its tune appears ${times(hook)} times, so learning it covers the most ground.`); else steps.push(`Start with phrase ${num(easy)}, the gentlest one, to get the key in your ear.`);
   if (hard.level > 0) steps.push(`Take phrase ${num(hard)} at 70% speed. ${WHY[hard.why[0][0]][1]}`); steps.push('Once neighbouring phrases score 80 or more, join them with “Add next phrase”.', 'Finish with the whole song at full speed.');
   $('#songPlan').innerHTML = steps.map(s => `<li>${esc(s)}</li>`).join('');
-  const T = UP.dur; $('#songMap').innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Vocal line across the whole song">${P.map((p, i) => `<g data-ph="${i}" class="${inR(i) ? 'on' : ''}${p.hidden ? ' off' : ''}"><title>Phrase ${i + 1}, ${mmss(p.t0)}</title><rect class="bgd" x="${p.t0 / T * 1000}" y="0" width="${p.len / T * 1000}" height="100"/><g class="nt">${contour(p.notes, 0, T, lo, hi, 1000, 100)}</g></g>`).join('')}</svg>`;
+  const T = UP.dur; $('#songMap').innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Vocal line across the whole song">${P.map((p, i) => `<g data-ph="${i}" class="${inR(i) ? 'on' : ''}${p.hidden ? ' off' : ''}"><title>Phrase ${i + 1}, ${mmss(p.t0)}. Click to play or stop</title><rect class="bgd" x="${p.t0 / T * 1000}" y="0" width="${p.len / T * 1000}" height="100"/><g class="nt">${contour(p.notes, 0, T, lo, hi, 1000, 100)}</g></g>`).join('')}</svg>`;
   $('#songEnds').innerHTML = `<span>0:00</span><span>${mmss(T)}</span>`;
   const LV = [['good', 'Easy'], ['ok', 'Medium'], ['bad', 'Hard']];
   $('#phrases').innerHTML = P.map((p, i) => {
@@ -1051,11 +1051,14 @@ function renderHist() { const h = hist(); $('#hist').innerHTML = h.length ? `<h3
 
 /* ---------- audio ---------- */
 let ctx = null, live = [], rec = null, raf = 0;
-const AC = () => { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+const AC = mic => {
+  /* iPhones mute web audio when the silent switch is on unless the page asks for media playback; recording needs its own mode */
+  try { if (navigator.audioSession && !rec) navigator.audioSession.type = mic ? 'play-and-record' : 'playback'; } catch (e) {}
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); return ctx; };
 function tone(t, d, m, gain = 0.16) { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz(m); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(gain, t + 0.02); a.gain.linearRampToValueAtTime(gain * 0.65, t + 0.12); a.gain.setValueAtTime(gain * 0.65, Math.max(t + 0.13, t + d - 0.06)); a.gain.linearRampToValueAtTime(0, t + d - 0.01); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + d + 0.02); live.push(o); }
 function click(t, acc) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = acc ? 1600 : 1100; a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(acc ? 0.35 : 0.22, t + 0.002); a.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); o.connect(a).connect(ctx.destination); o.start(t); o.stop(t + 0.05); live.push(o); }
 function stopAll() { for (const o of live) try { o.stop(); } catch (e) {} live = []; cancelAnimationFrame(raf); view.ph = null; draw(); }
-function animate(fn, until) { cancelAnimationFrame(raf); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
+function animate(fn, until) { cancelAnimationFrame(raf); setTimeout(() => { if (ctx.state !== 'running' && view.ph != null) setStatus('Your browser is holding back the sound. Press play again, and check this tab isn’t muted.'); }, 800); const step = () => { const t = ctx.currentTime; if (t > until) { view.ph = null; draw(); return; } view.ph = fn(t); const wrap = $('#rollWrap'), x = view.X ? view.X(view.ph) : 0; if (x > wrap.scrollLeft + wrap.clientWidth * 0.7) wrap.scrollLeft = x - wrap.clientWidth * 0.3; draw(); raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
 function playMelody(withTake) {
   const R = S.result, C = AC(); stopAll(); if (!S.ref.length) return;
   const al = R && R.mode === 'song' ? R.al : {o: 0, s: 1, shift: 0}, t0 = C.currentTime + 0.15;
@@ -1070,7 +1073,7 @@ function playTake() { const C = AC(); stopAll(); if (!S.take) return; const src 
 function setStatus(s) { $('#status').textContent = s; }
 function micBlocked(e) { $('#micNote').hidden = false; setStatus(e && e.name === 'NotAllowedError' ? 'Microphone permission was refused.' : 'No microphone available here.'); }
 async function startRec() {
-  const C = AC();
+  const C = AC(true);
   if (!navigator.mediaDevices?.getUserMedia) return micBlocked();
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); } catch (e) { return micBlocked(e); }
   stopAll(); S.demo = false;
@@ -1207,7 +1210,7 @@ $('#songFile').addEventListener('change', e => { learnSong(e.target.files[0]); e
 $('#playSong').addEventListener('click', playOriginal);
 $('#speed').addEventListener('change', e => { if (rec) stopRec(); stopAll(); setSpeed(+e.target.value); });
 $('#voice').addEventListener('change', async e => { const up = UP, v = e.target.value; if (rec) stopRec(); stopAll(); e.target.disabled = true; $('#songSub').textContent = 'Looking again…'; const ok = await buildSong(up, v); e.target.disabled = false; if (UP !== up) return; if (!ok) { e.target.value = up.voice; renderSong(); $('#songSub').textContent = 'No clear singing found in that range, so nothing was changed.'; return; } UP.from = UP.to = 0; resetView(); });
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) return songAct(b.dataset.act, +b.dataset.i); const g = e.target.closest('#songMap g[data-ph]'); if (g && !UP.phrases[+g.dataset.ph].hidden) { setRange(+g.dataset.ph, +g.dataset.ph); const box = $('#phrases'), c = box.querySelector(`[data-card="${g.dataset.ph}"]`); if (c) box.scrollTop = c.offsetTop - box.offsetTop - 2; } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) return songAct(b.dataset.act, +b.dataset.i); const g = e.target.closest('#songMap g[data-ph]'); if (g && !UP.phrases[+g.dataset.ph].hidden) { const i = +g.dataset.ph, again = view.ph != null && !rec && UP.from === i && UP.to === i; setRange(i, i); if (!again) playOriginal(); const box = $('#phrases'), c = box.querySelector(`[data-card="${g.dataset.ph}"]`); if (c) box.scrollTop = c.offsetTop - box.offsetTop - 2; } });
 $('#playMel').addEventListener('click', () => playMelody(false));
 $('#playTake').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } playTake(); });
 $('#playBoth').addEventListener('click', () => { if (S.demo && S.demoX) { const C = AC(); const b = C.createBuffer(1, S.demoX.length, SR); b.copyToChannel(S.demoX, 0); S.take = {buf: b}; } if (S.take) playMelody(true); });
